@@ -17,12 +17,14 @@ globalThis.annotate = async function(host, root) {
       <button id="undo">Undo</button><button id="crop">Recrop</button>
       <button id="exit">Cancel</button><button id="attach">Attach</button>
     </nav>
-    <main><canvas></canvas></main>`;
+    <main><canvas tabindex="-1" aria-label="Screenshot editor"></canvas></main>`;
   layer.id = "studio";
   const $ = s => layer.querySelector(s);
   const canvas = $("canvas"), ctx = canvas.getContext("2d");
   const visible = host.style.visibility;
   let bitmap, observer;
+  const listeners = new AbortController();
+  const options = {capture:true, signal:listeners.signal};
   try {
     host.style.setProperty("visibility","hidden","important");
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -90,7 +92,7 @@ globalThis.annotate = async function(host, root) {
       }
     }
     function update() {
-      $("span").textContent = crop ? crop[2]+" × "+crop[3] : "Drag to crop";
+      $("span").textContent = crop ? "Annotate · "+crop[2]+" × "+crop[3] : "Drag to crop";
       for (const button of layer.querySelectorAll("[data-tool]")) {
         button.disabled = !crop;
         button.classList.toggle("active",!!crop && button.dataset.tool === tool);
@@ -106,30 +108,46 @@ globalThis.annotate = async function(host, root) {
       canvas.height = crop ? crop[3] : bitmap.height;
       fit();
       update();
+      canvas.focus({preventScroll:true});
     }
     resize(null);
     canvas.onpointerdown = e => {
       if (e.button || draft) return;
-      canvas.setPointerCapture(e.pointerId);
-      draft = {points:[point(e)],type:tool,color:$("input").value,
+      e.preventDefault();
+      draft = {id:e.pointerId,points:[point(e)],type:tool,color:$("input").value,
         width:Math.max(2,3*canvas.width/canvas.clientWidth)};
+      canvas.setPointerCapture(e.pointerId);
     };
-    canvas.onpointermove = e => {
-      if (!draft || !canvas.hasPointerCapture(e.pointerId)) return;
-      draft.points.push(point(e));
-      paint();
-    };
-    canvas.onpointercancel = () => { draft = null; paint(); };
-    canvas.onpointerup = e => {
-      if (!draft || !canvas.hasPointerCapture(e.pointerId)) return;
-      draft.points.push(point(e));
+    // Pages can swallow pointerup before it reaches the canvas. Track the
+    // active pointer independently of capture ownership and finish only once.
+    function finish(e) {
+      if (!draft || (e && draft.id !== e.pointerId)) return;
+      if (e) draft.points.push(point(e));
       const mark = draft;
       draft = null;
       const rect = bounds(mark);
       if (!crop && Math.min(rect[2],rect[3]) >= 4) return resize(rect);
-      if (crop) marks.push(mark);
+      if (crop && mark.points.length > 1) marks.push(mark);
       update();
+    }
+    window.addEventListener("pointermove", e => {
+      if (draft?.id !== e.pointerId) return;
+      if (!(e.buttons & 1)) return finish();
+      draft.points.push(point(e));
+      paint();
+    }, options);
+    window.addEventListener("pointerup", finish, options);
+    window.addEventListener("pointercancel", e => {
+      if (draft?.id !== e.pointerId) return;
+      draft = null;
+      paint();
+    }, options);
+    canvas.onlostpointercapture = e => {
+      if (draft?.id === e.pointerId && !e.buttons) finish();
     };
+    window.addEventListener("blur", e => {
+      if (e.target === window) finish();
+    }, options);
     for (const button of layer.querySelectorAll("[data-tool]")) {
       button.onclick = () => { tool = button.dataset.tool; update(); };
     }
@@ -141,6 +159,7 @@ globalThis.annotate = async function(host, root) {
     });
   } finally {
     host.style.visibility = visible;
+    listeners.abort();
     observer?.disconnect();
     bitmap?.close();
     layer.remove();
