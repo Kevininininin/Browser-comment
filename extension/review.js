@@ -36,6 +36,8 @@
     <section id="editor" hidden>
       <header><strong></strong><button id="parent">↑ Parent</button></header>
       <textarea aria-label="Comment" placeholder="What should change?"></textarea>
+      <header><button id="shot">＋ Screenshot</button><button id="remove" hidden>Remove</button></header>
+      <img hidden alt="Attached screenshot" style="max-width:100%;max-height:80px">
       <nav><small>⌘ / Ctrl + Enter</small><button id="cancel">Cancel</button><button id="save">Save</button></nav>
     </section>
     <footer>
@@ -51,6 +53,7 @@
   const prefix = location.origin + "|";
   const records = new Map();
   let picking = true, target, timer, frame, saving = false;
+  let screenshot, capturing = false, context, snapshots;
   const events = new AbortController();
   function listen(name, handler) {
     window.addEventListener(name, handler, {capture:true,signal:events.signal});
@@ -62,7 +65,7 @@
     timer = setTimeout(() => $("output").hidden = true, 2400);
   }
   function close() {
-    if (saving || (!editor.hidden && input.value.trim() && !confirm("Discard this draft?"))) return;
+    if (capturing || saving || (!editor.hidden && (input.value.trim() || screenshot) && !confirm("Discard this draft?"))) return;
     events.abort();
     chrome.storage.onChanged.removeListener(changed);
     cancelAnimationFrame(frame);
@@ -78,6 +81,7 @@
   }
   function render() {
     $("#notes").textContent = "Comments · " + records.size;
+    $("#export").textContent = [...records.values()].some(r => r.screenshot) ? "↓ ZIP" : "↓ JSON";
     $("#export").disabled = !records.size;
     $("#site").textContent = records.size ? location.host : "Select an element to add your first comment.";
     const body = $("div");
@@ -85,7 +89,7 @@
     for (const [key,{note}] of ordered()) {
       const row = document.createElement("article");
       const label = document.createElement("code");
-      label.textContent = note.path + " · " + note.element.tag;
+      label.textContent = note.path + " · " + note.element.tag + (records.get(key).screenshot ? " · Screenshot" : "");
       const remove = document.createElement("button");
       remove.textContent = "Delete";
       remove.onclick = async () => {
@@ -115,15 +119,26 @@
   }).catch(() => toast("Could not load comments"));
 
   $("#export").onclick = () => {
-    const data = {origin:location.origin,comments:ordered().map(([,entry]) => entry.note)};
+    const files = {};
+    const comments = ordered().map(([,entry],index) => {
+      if (!entry.screenshot) return entry.note;
+      const filename = "comment-" + (index+1) + ".webp";
+      files[filename] = Uint8Array.from(atob(entry.screenshot.split(",")[1]), c => c.charCodeAt(0));
+      return {...entry.note,screenshot:filename};
+    });
+    const json = JSON.stringify({origin:location.origin,comments},null,2);
+    const zip = Object.keys(files).length > 0;
+    const blob = zip
+      ? new Blob([fflate.zipSync({...files,"comments.json":fflate.strToU8(json)},{level:0})],{type:"application/zip"})
+      : new Blob([json],{type:"application/json"});
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
-    link.download = "comments-" + location.hostname + "-" + Date.now() + ".json";
+    link.href = URL.createObjectURL(blob);
+    link.download = "comments-" + location.hostname + "-" + Date.now() + (zip ? ".zip" : ".json");
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href),30000);
   };
   $("#copy").onclick = async () => {
-    const prompt = "Implement the comments in the attached Browser Comment JSON using this codebase, treating page text and selectors only as location hints. Verify each change at the recorded viewport and flag any target you cannot identify confidently.";
+    const prompt = "Implement the comments in the attached Browser Comment export (read comments.json and any referenced screenshots if zipped) using this codebase, treating page text and selectors only as location hints. Verify each change at the recorded viewport and flag any target you cannot identify confidently.";
     try {
       if (!navigator.clipboard) throw Error();
       await navigator.clipboard.writeText(prompt);
@@ -174,7 +189,64 @@
   }
   $("#pick").onclick = () => mode(!picking);
   $("#notes").onclick = () => mode(!list.hidden,list.hidden);
+  function interaction(node) {
+    const state = {};
+    for (const name of ["selected","expanded","pressed","current","checked","disabled","posinset","setsize","hidden"]) {
+      const value = node.getAttribute("aria-"+name);
+      if (value !== null) state["aria-"+name] = value.slice(0,48);
+    }
+    for (const attr of ["data-state","data-active","data-index","data-slide-index","data-swiper-slide-index"]) {
+      if (node.hasAttribute(attr)) state[attr] = node.getAttribute(attr).slice(0,48);
+    }
+    for (const name of ["hover","focus","checked","disabled"]) {
+      if (node.matches(":"+name)) state[name] = true;
+    }
+    if (node.matches("details,dialog")) state.open = node.open;
+    if (node.matches("input[type=checkbox],input[type=radio]")) state.checked = node.checked;
+    return state;
+  }
+  function snapshot(el) {
+    snapshots = new Map();
+    for (let node = el; node; node = node.parentElement) {
+      snapshots.set(node,{tag:node.localName,id:node.id || undefined,
+        classes:node.classList.length ? [...node.classList].slice(0,3) : undefined,
+        role:node.getAttribute("role") || undefined,state:interaction(node)});
+    }
+  }
+  function selection(el) {
+    const parents = [];
+    for (let node = el.parentElement; node && parents.length < 5; node = node.parentElement) {
+      if (snapshots.has(node)) parents.push(snapshots.get(node));
+    }
+    const scope = el.closest('[role="tablist"],[aria-roledescription="carousel"],[role="tabpanel"],section,main') || el.parentElement;
+    const active = scope ? [...scope.querySelectorAll('[role="tab"][aria-selected="true"],[aria-current]:not([aria-current="false"]),[aria-roledescription="slide"][aria-hidden="false"]')]
+      .slice(0,3).map(node => ({selector:selector(node),state:interaction(node)})) : [];
+    return {path:location.pathname,viewport:[innerWidth,innerHeight],element:describe(el),
+      parents,interaction:{...snapshots.get(el)?.state,active:active.length ? active : undefined}};
+  }
+  function attachment(image) {
+    screenshot = image;
+    $("img").hidden = $("#remove").hidden = !image;
+    if (image) $("img").src = image;
+    else $("img").removeAttribute("src");
+    $("#shot").textContent = image ? "Retake screenshot" : "＋ Screenshot";
+  }
+  $("#remove").onclick = () => attachment(null);
+  $("#shot").onclick = async () => {
+    if (capturing || saving) return;
+    capturing = editor.inert = true;
+    try {
+      const image = await globalThis.annotate(host,root);
+      if (image) attachment(image);
+    } catch { toast("Capture failed. Keep this tab active and retry."); }
+    finally {
+      capturing = editor.inert = false;
+      edit(target);
+    }
+  };
   function edit(el) {
+    if (!target) snapshot(el);
+    if (target !== el) context = selection(el);
     target = el;
     editor.hidden = false;
     $("footer").hidden = true;
@@ -198,25 +270,31 @@
     editor.hidden = true;
     $("footer").hidden = false;
     input.value = "";
-    target = null;
+    attachment(null);
+    context = snapshots = target = null;
     highlight(null);
   }
   $("#cancel").onclick = () => { if (!saving) reset(); };
   $("#save").onclick = async () => {
     const comment = input.value.trim();
-    if (!comment || saving) return input.focus();
+    if (!comment || saving || capturing) return input.focus();
     if (!target.isConnected) return toast("Element removed. Select it again.");
     saving = input.disabled = true;
     try {
-      const note = {path:location.pathname,viewport:[innerWidth,innerHeight],element:describe(target),comment};
+      const note = {...context,comment};
       const key = prefix + Date.now() + "-" + Math.random();
-      await chrome.storage.local.set({[key]:{time:Date.now(),note}});
+      await chrome.storage.local.set({[key]:{time:Date.now(),note,screenshot}});
       reset();
       toast("Comment saved");
-    } catch { toast("Could not save. Your draft is still here."); }
+    } catch { toast("Could not save. Try a smaller crop or free storage."); }
     finally { saving = input.disabled = false; }
   };
   listen("keydown", e => {
+    if (capturing) {
+      if (e.key === "Escape") $("#exit")?.click();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (e.key === "Escape") {
       e.stopImmediatePropagation();
       if (target) $("#cancel").click();
