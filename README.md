@@ -10,21 +10,30 @@ Collect feedback on localhost or deployed websites and hand it to a coding agent
 
 ## Review a page
 
-Click the extension icon, hover over an element, and click to comment. Use **↑ Parent** repeatedly to expand a selection from an icon or label to a surrounding component. Save with **⌘ Enter** or **Ctrl Enter**.
+Click the extension icon or press **Alt+C** (**Option+C** on a Mac), hover over an element, and click to comment. The path at the top of the comment shows where the selection sits. Click any step to move up to a surrounding component or back down. Save with **⌘ Enter** or **Ctrl Enter**. You can change the shortcut at `chrome://extensions/shortcuts`.
 
-Click **Select** to switch to browsing and **Browse** to resume selecting. Escape cancels a draft, dismisses the list, or closes the toolbar. After a full navigation or reload, click the extension icon again.
+Saved comments appear as numbered pins on the page. Click a pin, or a comment in the **Comments** list, to edit it. Deleting is immediate, with **Undo** for a few seconds. If an element can no longer be found, its comment stays in the list and its text can still be edited.
 
-**Comments** lists saved notes and lets you delete individual entries. **↓ JSON** (or **↓ ZIP** with attachments) downloads all saved notes for the current origin (scheme, host and port) in chronological order. Exporting leaves the notes in local extension storage. Use **Comments → Copy prompt** and attach the JSON to your agent.
-
-> Implement the comments in the attached Browser Comment export (read comments.json and any referenced screenshots if zipped) using this codebase, treating page text and selectors only as location hints. Verify each change at the recorded viewport and flag any target you cannot identify confidently.
+Click **Selecting** to switch to browsing and back. While the toolbar is open and you are not typing, **V** does the same and **L** opens the list. Escape cancels a draft, closes the export or the list, or closes the toolbar. After a full navigation or reload, open the extension again.
 
 ## Optional screenshots
 
-While composing, click **＋ Screenshot** to freeze the visible tab. Drag a rectangle around the region you want. Choose an ink color and draw with **Arrow**, **Pen**, or **Box**. **Undo** removes the last mark. **Recrop** clears marks and returns to the frozen view. Click **Attach** to preview the crop in your draft. You can remove or retake it before saving. Escape in the screenshot editor returns to your draft.
+While composing, click **Screenshot**. The view freezes and the pointer becomes a crosshair. Drag over any area, or choose **Whole screen**. The annotation tools then open: **Arrow**, **Pen**, **Box** and **Undo**. **Attach to comment** adds the result to your draft. **Crop again** starts over, and **Cancel** or Escape returns to the draft unchanged. **Edit**, **Retake** and **Remove** are available next to the thumbnail.
 
-Capture only runs when requested. The full viewport is processed in memory. Only the attached crop is saved as WebP. Check for private information visible in the pixels, including form fields. The image reflects the page at capture time, so hover menus may have closed since selection. Large attachments can fill local storage. Export and delete old notes to free space.
+Capture only runs when requested. The full viewport stays in memory while you draft, so you can adjust the crop or marks. Only the attached crop is saved, as WebP. After saving, its marks are part of the image. Check for private information visible in the pixels, including form fields. The image reflects the page at capture time, so hover menus may have closed since selection. Large attachments can fill local storage. Export and delete old notes to free space.
 
-Without attachments the download is plain JSON. With attachments it is a ZIP containing comments.json and one image per illustrated comment, linked by its screenshot field. Extract it first if your agent cannot open ZIPs. ZIP support uses the bundled [fflate 0.8.2](https://github.com/101arrowz/fflate) under its [MIT license](extension/vendor/LICENSE).
+## Export
+
+**Export** covers all saved notes for the current origin (scheme, host and port) in chronological order. The overview shows each comment, its screenshot, the context your agent will receive and the files included. The **JSON** tab shows the exact file. Exporting leaves the notes in local extension storage.
+
+- Without screenshots, **Copy for agent** copies the instructions and comments together. **Download JSON** saves the comments alone.
+- With screenshots, **Download ZIP** contains prompt.md (the instructions), comments.json and one image per illustrated comment, linked by its screenshot field. Extract it first if your agent cannot open ZIPs. **Copy text only** leaves the images out.
+
+If you attach the JSON yourself, use this prompt:
+
+> Implement the comments in the attached comments.json using this codebase, treating page text and selectors only as location hints. Verify each change at the recorded viewport and flag any target you cannot identify confidently.
+
+ZIP support uses the bundled [fflate 0.8.2](https://github.com/101arrowz/fflate) under its [MIT license](extension/vendor/LICENSE).
 
 ## Selection context
 

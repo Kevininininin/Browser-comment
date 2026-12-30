@@ -1,9 +1,36 @@
 {
   "manifest_version": 3,
   "name": "Browser Comment",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Select elements and export site feedback for a coding agent.",
-  "permissions": ["activeTab", "scripting", "storage"],
-  "background": {"service_worker": "worker.js"},
-  "action": {"default_title": "Toggle Browser Comment"}
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {"default": "Alt+C"}
+    }
+  },
+  "action": {
+    "default_title": "Toggle Browser Comment",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "24": "icons/icon-24.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "24": "icons/icon-24.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
 }
