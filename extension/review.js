@@ -44,13 +44,17 @@
       #index button{display:flex;align-items:flex-start;justify-content:flex-start;gap:10px;width:100%;height:auto;padding:10px 12px;text-align:left;white-space:normal;font-weight:400}
       #index button>span:last-child{min-width:0}
       #index .words{font:400 14px/20px var(--sans);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-      #files{padding:16px 12px 0}
-      #files h3{padding:0 0 6px}
-      #files p{padding:6px 0;overflow-wrap:anywhere}
+      #index #files h3{padding-top:16px}
+      #files button{overflow-wrap:anywhere}
       #detail{flex:1;min-width:0;padding:24px 28px;overflow:auto}
       #detail .words{font-size:22px;line-height:30px}
       #detail img{display:block;max-width:100%;max-height:176px;margin-top:16px;border-radius:8px;box-shadow:0 0 0 1px var(--edge)}
       #detail h3{padding:20px 0 4px}
+      #detail h3:first-child{padding-top:0}
+      #detail .full{max-height:none}
+      #detail pre{margin-top:16px;padding:14px 16px;border-radius:8px}
+      #detail label{display:flex;align-items:center;gap:8px;margin-top:16px;cursor:pointer}
+      #detail input{width:16px;height:16px;accent-color:var(--ink)}
       #detail dl>div{display:flex;gap:16px;padding:8px 0;border-bottom:1px solid var(--line)}
       dt{flex:none;width:120px;color:var(--quiet)}
       dd{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -101,11 +105,11 @@
           <div id="index"><h3>Comments</h3><div id="entries"></div><div id="files"></div></div>
           <div id="detail"></div>
         </div>
-        <pre tabindex="0" aria-label="comments.json" hidden></pre>
+        <pre id="json" tabindex="0" aria-label="comments.json" hidden></pre>
         <div id="bottom" class="row">
           <p></p>
-          <button id="copy">${icon("copy")}<span></span></button>
-          <button id="download">${icon("down")}<span></span></button>
+          <button id="copy">${icon("copy")}<span aria-live="polite"></span></button>
+          <button id="download">${icon("down")}<span aria-live="polite"></span></button>
         </div>
       </dialog>
       <div id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>
@@ -465,15 +469,19 @@
     finally { saving = input.disabled = false; }
   };
 
-  let bundle;
+  let bundle, withInstructions;
   function show(raw) {
     $("#overview").hidden = raw;
-    $("pre").hidden = !raw;
+    $("#json").hidden = !raw;
     $("#raw").setAttribute("aria-pressed",raw);
     $("#readable").setAttribute("aria-pressed",!raw);
   }
+  function open(button, ...parts) {
+    for (const other of root.querySelectorAll("#index button")) other.setAttribute("aria-pressed",other === button);
+    $("#detail").replaceChildren(...parts);
+    $("#detail").scrollTop = 0;
+  }
   function detail(record, button) {
-    for (const other of $("#entries").children) other.setAttribute("aria-pressed",other === button);
     const facts = make("dl");
     for (const [term,value] of exporter.explain(location.host,record.note)) {
       const row = make("div");
@@ -487,16 +495,63 @@
       image.src = record.screenshot;
       parts.push(image);
     }
-    $("#detail").replaceChildren(...parts,make("h3","","What your agent will know"),facts);
-    $("#detail").scrollTop = 0;
+    open(button,...parts,make("h3","","What your agent will know"),facts);
+  }
+  function code(text, label) {
+    const block = make("pre","",text);
+    block.tabIndex = 0;
+    block.setAttribute("aria-label",label);
+    return block;
+  }
+  function fileRow(name, what, view) {
+    const button = make("button"), text = make("span","",name);
+    text.append(make("span","meta",what));
+    button.append(text);
+    button.onclick = () => view(button);
+    return button;
+  }
+  function fileDetail({file,what,text,image}, button) {
+    let content;
+    if (image) {
+      content = make("img","full");
+      content.alt = what;
+      content.src = image;
+    } else content = code(text,file);
+    open(button,make("h3","",file),make("span","meta",what),content);
+  }
+  const instructionsNote = () => !bundle.zip ? "Copied together with your comments"
+    : withInstructions ? "In the ZIP as prompt.md" : "Copied separately, not in the ZIP";
+  function instructionsDetail(button) {
+    const note = make("span","meta",instructionsNote());
+    const parts = [make("h3","","Agent instructions"),note,code(bundle.instructions,"Agent instructions")];
+    if (bundle.zip) {
+      const label = make("label"), check = make("input");
+      check.type = "checkbox";
+      check.checked = withInstructions;
+      check.onchange = () => {
+        withInstructions = check.checked;
+        note.textContent = button.querySelector(".meta").textContent = instructionsNote();
+      };
+      label.append(check,"Also include in the ZIP");
+      parts.push(label);
+    }
+    open(button,...parts);
+  }
+  // The toast sits behind the open dialog, so its buttons confirm in place.
+  function label(button, text, done) {
+    const span = button.querySelector("span");
+    clearTimeout(button.timer);
+    span.textContent = done || text;
+    if (done) button.timer = setTimeout(() => span.textContent = text,2000);
   }
   function openExport() {
     if (!records.size || (draft && !settle())) return;
     showList(false);
     const all = ordered().map(([,record]) => record);
     bundle = exporter.build(location.origin,all);
+    withInstructions = false;
     $("#title").textContent = bundle.title;
-    $("pre").textContent = bundle.json;
+    $("#json").textContent = bundle.json;
     $("#entries").replaceChildren(...all.map((record,index) => {
       const button = make("button"), text = make("span");
       text.append(make("span","words",record.note.comment),make("span","meta",where(record)));
@@ -504,16 +559,17 @@
       button.onclick = () => detail(record,button);
       return button;
     }));
+    $("#files").replaceChildren(
+      make("h3","","What’s included"),
+      ...bundle.files.map(item => fileRow(item.file,item.what,button => fileDetail(item,button))),
+      make("h3","","For your agent"),
+      fileRow("Agent instructions",instructionsNote(),instructionsDetail)
+    );
     detail(all[0],$("#entries").firstChild);
-    $("#files").replaceChildren(make("h3","","What’s included"),...bundle.files.map(([file,what]) => {
-      const row = make("p","",file);
-      row.append(make("span","meta",what));
-      return row;
-    }));
-    // The dark button is always the one that includes everything.
-    $("#bottom p").textContent = (bundle.zip ? "Copying leaves out screenshots. " : "") + "Form field values and URL queries are never in the JSON.";
-    $("#copy span").textContent = bundle.zip ? "Copy text only" : "Copy for agent";
-    $("#download span").textContent = bundle.zip ? "Download ZIP" : "Download JSON";
+    // The dark button is always the one that carries the comments.
+    $("#bottom p").textContent = (bundle.zip ? "Attach the ZIP and paste the instructions. " : "") + "Form field values and URL queries are never in the JSON.";
+    label($("#copy"),bundle.zip ? "Copy instructions" : "Copy for agent");
+    label($("#download"),bundle.zip ? "Download ZIP" : "Download JSON");
     $("#copy").className = bundle.zip ? "outline" : "main";
     $("#download").className = bundle.zip ? "main" : "outline";
     show(false);
@@ -526,12 +582,14 @@
   dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
   $("#download").onclick = () => {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(bundle.blob());
+    link.href = URL.createObjectURL(bundle.blob(withInstructions));
     link.download = "comments-" + location.hostname + "-" + Date.now() + (bundle.zip ? ".zip" : ".json");
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href),30000);
+    // A ZIP goes with the copied instructions, so both buttons stay within reach.
+    if (bundle.zip) return label($("#download"),"Download ZIP","Downloaded");
     dialog.close();
-    toast(bundle.zip ? "ZIP downloaded" : "JSON downloaded");
+    toast("JSON downloaded");
   };
   // Plain http pages have no async clipboard, so fall back to a selection copy.
   async function copyText(text) {
@@ -549,9 +607,16 @@
   $("#copy").onclick = async () => {
     try {
       await copyText(bundle.text);
+      if (bundle.zip) return label($("#copy"),"Copy instructions","Copied");
       dialog.close();
       toast("Copied "+bundle.count+". Paste into your agent.");
     } catch {
+      if (bundle.zip) {
+        // Show the text so it can still be selected by hand.
+        show(false);
+        $("#files").lastChild.click();
+        return label($("#copy"),"Copy instructions","Could not copy");
+      }
       dialog.close();
       toast("Could not copy. Use Download instead.");
     }

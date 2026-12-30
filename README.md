@@ -24,10 +24,10 @@ Capture only runs when requested. The full viewport stays in memory while you dr
 
 ## Export
 
-**Export** covers all saved notes for the current origin (scheme, host and port) in chronological order. The overview shows each comment, its screenshot, the context your agent will receive and the files included. The **JSON** tab shows the exact file. Exporting leaves the notes in local extension storage.
+**Export** covers all saved notes for the current origin (scheme, host and port) in chronological order. The overview shows each comment, its screenshot and the context your agent will receive. Click any file under **What’s included**, or the agent instructions, to see its contents. The **JSON** tab shows the exact file. Exporting leaves the notes in local extension storage.
 
 - Without screenshots, **Copy for agent** copies the instructions and comments together. **Download JSON** saves the comments alone.
-- With screenshots, **Download ZIP** contains prompt.md (the instructions), comments.json and one image per illustrated comment, linked by its screenshot field. Extract it first if your agent cannot open ZIPs. **Copy text only** leaves the images out.
+- With screenshots, **Download ZIP** contains comments.json and one image per illustrated comment, linked by its screenshot field. Extract it first if your agent cannot open ZIPs. **Copy instructions** copies the prompt to paste alongside the ZIP. The prompt is not in the ZIP by default. To add it as prompt.md, open **Agent instructions** and tick **Also include in the ZIP**.
 
 If you attach the JSON yourself, use this prompt:
 

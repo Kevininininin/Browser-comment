@@ -15,22 +15,20 @@ globalThis.marginExport = (() => {
     const json = JSON.stringify({origin,comments},null,2);
     const zip = Object.keys(images).length > 0;
     const files = [
-      zip ? ["prompt.md","Instructions for your agent"] : ["Agent instructions","Added when you copy"],
-      ["comments.json",plural(records.length)+" with page context"],
-      ...Object.keys(images).map(file => [file,"Screenshot for comment "+file.match(/\d+/)[0]])
+      {file:"comments.json",what:plural(records.length)+" with page context",text:json},
+      ...Object.entries(images).map(([file,image]) => ({file,what:"Screenshot for comment "+file.match(/\d+/)[0],image}))
     ];
-    // Copied text cannot carry images, so it does not refer to them either.
-    const text = prompt("the JSON below") + "\n\n```json\n" + JSON.stringify({origin,comments:records.map(r => r.note)},null,2) + "\n```\n";
-    function blob() {
+    const instructions = prompt(zip ? "comments.json (in the attached ZIP), with the screenshots it references," : "the JSON below");
+    // A ZIP travels as an attachment, so only the instructions are copied. Without one, the comments go along.
+    const text = zip ? instructions : instructions + "\n\n```json\n" + json + "\n```\n";
+    function blob(withInstructions) {
       if (!zip) return new Blob([json],{type:"application/json"});
-      const content = {
-        "prompt.md":fflate.strToU8(prompt("comments.json, with the screenshots it references,")+"\n"),
-        "comments.json":fflate.strToU8(json)
-      };
+      const content = {"comments.json":fflate.strToU8(json)};
+      if (withInstructions) content["prompt.md"] = fflate.strToU8(instructions+"\n");
       for (const [file,url] of Object.entries(images)) content[file] = globalThis.margin.bytes(url);
       return new Blob([fflate.zipSync(content,{level:0})],{type:"application/zip"});
     }
-    return {title:"Export "+plural(records.length),count:plural(records.length),json,zip,files,text,blob};
+    return {title:"Export "+plural(records.length),count:plural(records.length),json,zip,files,instructions,text,blob};
   }
 
   const words = {
